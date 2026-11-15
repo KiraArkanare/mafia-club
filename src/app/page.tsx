@@ -114,7 +114,7 @@ export default function Home() {
 
     const STATS = [
         { label: "Игроков в сезоне", value: playerCount.toString(), sub: "зарегистрировано" },
-        { label: "Сыграно партий", value: gameCount.toString(), sub: "с начала сезона" },
+        { label: "Сыграно игр", value: gameCount.toString(), sub: "с начала сезона" },
         { label: "Побед мирных", value: `${redWinRate}%`, sub: `vs ${blackWinRate}% мафии` },
     ];
 
