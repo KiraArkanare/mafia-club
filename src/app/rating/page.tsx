@@ -53,7 +53,7 @@ interface RawResult {
     role: string;
     player: {
         nickname: string;
-        avatar_url?: string | null; // Укажите имя колонки из вашей БД (например, avatar_url или avatar)
+        avatar_url?: string | null;
     } | null;
     game: {
         winner_team: string;
@@ -102,6 +102,7 @@ export default function RatingPage() {
     const [seriesList, setSeriesList] = useState<DbSeries[]>([]);
     const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
     const [selectedSeriesId, setSelectedSeriesId] = useState<string>("all");
+    const [onlyQualified, setOnlyQualified] = useState<boolean>(false);
 
     const [isSeasonOpen, setIsSeasonOpen] = useState(false);
     const [isSeriesOpen, setIsSeriesOpen] = useState(false);
@@ -183,6 +184,8 @@ export default function RatingPage() {
         loadSeasonData(seasonId);
     };
 
+    const isGeneralView = selectedSeriesId === "all";
+
     const playersRating = useMemo(() => {
         if (rawResults.length === 0) return [];
 
@@ -240,7 +243,6 @@ export default function RatingPage() {
             const penPts = Number(r.penalty_points || 0);
             const discPts = Number(r.discipline_penalties || 0);
 
-            // Итоговый балл за игру
             const gameTotal = r.total_game_score !== undefined && r.total_game_score !== null
                 ? Number(r.total_game_score)
                 : (winPts + extraPts + bmPts + ciPts - penPts - discPts);
@@ -248,21 +250,15 @@ export default function RatingPage() {
             p.allGamesTotalScore += gameTotal;
             p.seriesScores[seriesId] = (p.seriesScores[seriesId] || 0) + gameTotal;
 
-            // 1. Σ (+/-) = чисто Допп балл - Обычный штраф
             p.extraSum += (extraPts - penPts);
-
-            // 2. ! = Дисциплинарные штрафы
             p.discPenalties += discPts;
-
             p.bestMove += bmPts;
             p.ci += ciPts;
 
-            // 3. У (Убийства) = проверяем совпадение с first_night_killed_id
             if (r.game?.first_night_killed_id && r.game.first_night_killed_id === pId) {
                 p.kills += 1;
             }
 
-            // 4. Победы
             const normRole = (r.role || '').toUpperCase();
             const normWinner = (r.game?.winner_team || '').toUpperCase();
 
@@ -281,7 +277,7 @@ export default function RatingPage() {
             }
         });
 
-        const resultList: FormattedPlayer[] = Object.entries(playerMap).map(([pId, p]) => {
+        let resultList: FormattedPlayer[] = Object.entries(playerMap).map(([pId, p]) => {
             let finalScore = 0;
 
             if (selectedSeriesId === "all") {
@@ -314,6 +310,11 @@ export default function RatingPage() {
             };
         });
 
+        // Применяем фильтр номинации (только в общем рейтинге)
+        if (isGeneralView && onlyQualified) {
+            resultList = resultList.filter(p => p.games >= QUALIFICATION_LIMIT);
+        }
+
         resultList.sort((a, b) => {
             if (b.rawScore !== a.rawScore) return b.rawScore - a.rawScore;
             if (b.rawExtraSum !== a.rawExtraSum) return b.rawExtraSum - a.rawExtraSum;
@@ -321,7 +322,7 @@ export default function RatingPage() {
         });
 
         return resultList.map((p, idx) => ({ ...p, rank: idx + 1 }));
-    }, [rawResults, selectedSeriesId]);
+    }, [rawResults, selectedSeriesId, isGeneralView, onlyQualified]);
 
     const currentSeasonObj = seasons.find(s => s.id === selectedSeasonId);
     const seasonLabel = currentSeasonObj
@@ -347,6 +348,7 @@ export default function RatingPage() {
 
             <main className="pt-20 md:pt-24 pb-12 px-4 md:px-8 max-w-6xl mx-auto w-full flex-1 relative z-10">
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-5 px-1">
+                    {/* Выбор сезона */}
                     <div className="relative">
                         <button
                             onClick={() => {
@@ -394,65 +396,92 @@ export default function RatingPage() {
                         )}
                     </div>
 
-                    <div className="relative">
-                        <button
-                            onClick={() => {
-                                setIsSeriesOpen(!isSeriesOpen);
-                                setIsSeasonOpen(false);
-                            }}
-                            className="flex items-center gap-2.5 px-4 py-2 rounded-xl border transition-all cursor-pointer text-sky-400 font-bold text-sm"
-                            style={{
-                                background: "rgba(15,30,46,0.85)",
-                                borderColor: isSeriesOpen ? "rgba(56,189,248,0.6)" : "rgba(56,189,248,0.25)",
-                                boxShadow: "0 0 15px rgba(56,189,248,0.08)",
-                                backdropFilter: "blur(8px)"
-                            }}
-                        >
-                            <span>{seriesLabel}</span>
-                            <ChevronDownIcon isOpen={isSeriesOpen} />
-                        </button>
-
-                        {isSeriesOpen && (
-                            <div
-                                className="absolute right-0 mt-2 w-48 rounded-xl border py-1 z-30 shadow-2xl"
-                                style={{
-                                    background: "#0d1a29",
-                                    borderColor: "rgba(56,189,248,0.3)",
-                                    backdropFilter: "blur(12px)"
-                                }}
+                    {/* Правая группа: Фильтр "Номинация" + Выбор серии */}
+                    <div className="flex flex-wrap items-center gap-3">
+                        {isGeneralView && (
+                            <button
+                                onClick={() => setOnlyQualified(prev => !prev)}
+                                className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${onlyQualified
+                                        ? "bg-emerald-950/50 border-emerald-500/60 text-emerald-300 shadow-[0_0_15px_rgba(52,211,153,0.18)]"
+                                        : "bg-[#0f1e2e]/85 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                                    }`}
+                                style={{ backdropFilter: "blur(8px)" }}
+                                title={`Показать только игроков, сыгравших от ${QUALIFICATION_LIMIT} игр`}
                             >
-                                <button
-                                    onClick={() => {
-                                        setSelectedSeriesId("all");
-                                        setIsSeriesOpen(false);
-                                    }}
-                                    className={`w-full text-left px-4 py-2 text-xs font-semibold transition-colors flex items-center justify-between ${selectedSeriesId === "all" ? "text-sky-400 bg-sky-950/30" : "text-slate-300 hover:bg-slate-800/50 hover:text-white"
+                                <span>Номинация ({QUALIFICATION_LIMIT}+)</span>
+                                <span
+                                    className={`w-7 h-4 rounded-full p-0.5 transition-colors flex items-center ${onlyQualified ? "bg-emerald-500" : "bg-slate-700"
                                         }`}
                                 >
-                                    <span>Общий рейтинг</span>
-                                    {selectedSeriesId === "all" && <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />}
-                                </button>
-
-                                {seriesList.map((s) => {
-                                    const label = `Серия ${s.series_number}`;
-                                    const isSelected = selectedSeriesId === s.id;
-                                    return (
-                                        <button
-                                            key={s.id}
-                                            onClick={() => {
-                                                setSelectedSeriesId(s.id);
-                                                setIsSeriesOpen(false);
-                                            }}
-                                            className={`w-full text-left px-4 py-2 text-xs font-semibold transition-colors flex items-center justify-between ${isSelected ? "text-sky-400 bg-sky-950/30" : "text-slate-300 hover:bg-slate-800/50 hover:text-white"
-                                                }`}
-                                        >
-                                            <span>{label}</span>
-                                            {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                                    <span
+                                        className={`w-3 h-3 rounded-full bg-slate-950 transition-transform duration-200 ${onlyQualified ? "translate-x-3" : "translate-x-0"
+                                            }`}
+                                    />
+                                </span>
+                            </button>
                         )}
+
+                        <div className="relative">
+                            <button
+                                onClick={() => {
+                                    setIsSeriesOpen(!isSeriesOpen);
+                                    setIsSeasonOpen(false);
+                                }}
+                                className="flex items-center gap-2.5 px-4 py-2 rounded-xl border transition-all cursor-pointer text-sky-400 font-bold text-sm"
+                                style={{
+                                    background: "rgba(15,30,46,0.85)",
+                                    borderColor: isSeriesOpen ? "rgba(56,189,248,0.6)" : "rgba(56,189,248,0.25)",
+                                    boxShadow: "0 0 15px rgba(56,189,248,0.08)",
+                                    backdropFilter: "blur(8px)"
+                                }}
+                            >
+                                <span>{seriesLabel}</span>
+                                <ChevronDownIcon isOpen={isSeriesOpen} />
+                            </button>
+
+                            {isSeriesOpen && (
+                                <div
+                                    className="absolute right-0 mt-2 w-48 rounded-xl border py-1 z-30 shadow-2xl"
+                                    style={{
+                                        background: "#0d1a29",
+                                        borderColor: "rgba(56,189,248,0.3)",
+                                        backdropFilter: "blur(12px)"
+                                    }}
+                                >
+                                    <button
+                                        onClick={() => {
+                                            setSelectedSeriesId("all");
+                                            setIsSeriesOpen(false);
+                                        }}
+                                        className={`w-full text-left px-4 py-2 text-xs font-semibold transition-colors flex items-center justify-between ${selectedSeriesId === "all" ? "text-sky-400 bg-sky-950/30" : "text-slate-300 hover:bg-slate-800/50 hover:text-white"
+                                            }`}
+                                    >
+                                        <span>Общий рейтинг</span>
+                                        {selectedSeriesId === "all" && <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />}
+                                    </button>
+
+                                    {seriesList.map((s) => {
+                                        const label = `Серия ${s.series_number}`;
+                                        const isSelected = selectedSeriesId === s.id;
+                                        return (
+                                            <button
+                                                key={s.id}
+                                                onClick={() => {
+                                                    setSelectedSeriesId(s.id);
+                                                    setOnlyQualified(false);
+                                                    setIsSeriesOpen(false);
+                                                }}
+                                                className={`w-full text-left px-4 py-2 text-xs font-semibold transition-colors flex items-center justify-between ${isSelected ? "text-sky-400 bg-sky-950/30" : "text-slate-300 hover:bg-slate-800/50 hover:text-white"
+                                                    }`}
+                                            >
+                                                <span>{label}</span>
+                                                {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
 
@@ -513,72 +542,69 @@ export default function RatingPage() {
                                 ) : playersRating.length === 0 ? (
                                     <tr>
                                         <td colSpan={12} className="py-12 text-center text-xs text-slate-400">
-                                            В этой категории пока нет сыгранных игр.
+                                            {onlyQualified
+                                                ? `Пока никто из игроков не набрал ${QUALIFICATION_LIMIT} игр в этом сезоне.`
+                                                : "В этой категории пока нет сыгранных игр."}
                                         </td>
                                     </tr>
                                 ) : (
-                                    playersRating.map((player, index) => {
-                                        const isGeneralView = selectedSeriesId === "all";
-                                        const isQualified = player.games >= QUALIFICATION_LIMIT;
-                                        const prevQualified = index > 0 ? playersRating[index - 1].games >= QUALIFICATION_LIMIT : true;
-                                        const showDivider = isGeneralView && !isQualified && prevQualified;
+                                    playersRating.map((player) => {
+                                        const isQualified = isGeneralView && player.games >= QUALIFICATION_LIMIT;
 
                                         return (
-                                            <React.Fragment key={player.id}>
-                                                {showDivider && (
-                                                    <tr key="divider-row" className="bg-[#08111a] relative z-10">
-                                                        <td colSpan={12} className="py-0 px-4">
-                                                            <div className="relative flex items-center justify-start py-2 -my-2">
-                                                                <div className="w-full border-t border-emerald-500/40" />
-                                                                <div className="absolute left-6 px-3 py-0.5 rounded-full text-[10px] font-bold text-emerald-300 bg-[#07131e] border border-emerald-500/50 shadow-[0_0_12px_rgba(52,211,153,0.25)]">
-                                                                    Ном. ({QUALIFICATION_LIMIT} игр)
-                                                                </div>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                )}
-
-                                                <tr className="group hover:bg-slate-800/30 transition-colors">
-                                                    <td className="py-2.5 text-center font-bold relative">
-                                                        <span className={
-                                                            player.rank === 1 ? "text-amber-400" :
-                                                                player.rank === 2 ? "text-slate-300" :
-                                                                    player.rank === 3 ? "text-amber-600" :
-                                                                        player.rank <= 5 ? "text-emerald-400" : "text-slate-500"
-                                                        }>
-                                                            {player.rank}
-                                                        </span>
-                                                    </td>
-                                                    <td className="py-2.5 px-3">
-                                                        <div className="flex items-center justify-start gap-2.5">
-                                                            <div className="w-6 h-6 rounded-full bg-slate-800 border border-slate-700/80 flex items-center justify-center text-[11px] font-semibold text-slate-300 flex-shrink-0 overflow-hidden">
-                                                                {player.avatarUrl ? (
-                                                                    <img
-                                                                        src={player.avatarUrl}
-                                                                        alt={player.name}
-                                                                        className="w-full h-full object-cover"
-                                                                    />
-                                                                ) : (
-                                                                    player.name[0]
-                                                                )}
-                                                            </div>
-                                                            <span className="font-semibold text-slate-200 group-hover:text-sky-400 transition-colors truncate">
-                                                                {player.name}
-                                                            </span>
+                                            <tr key={player.id} className="group hover:bg-slate-800/30 transition-colors">
+                                                <td className="py-2.5 text-center font-bold relative">
+                                                    <span className={
+                                                        player.rank === 1 ? "text-amber-400" :
+                                                            player.rank === 2 ? "text-slate-300" :
+                                                                player.rank === 3 ? "text-amber-600" :
+                                                                    player.rank <= 5 ? "text-emerald-400" : "text-slate-500"
+                                                    }>
+                                                        {player.rank}
+                                                    </span>
+                                                </td>
+                                                <td className="py-2.5 px-3">
+                                                    <div className="flex items-center justify-start gap-2.5">
+                                                        <div className="w-6 h-6 rounded-full bg-slate-800 border border-slate-700/80 flex items-center justify-center text-[11px] font-semibold text-slate-300 flex-shrink-0 overflow-hidden">
+                                                            {player.avatarUrl ? (
+                                                                <img
+                                                                    src={player.avatarUrl}
+                                                                    alt={player.name}
+                                                                    className="w-full h-full object-cover"
+                                                                />
+                                                            ) : (
+                                                                player.name[0]
+                                                            )}
                                                         </div>
-                                                    </td>
-                                                    <td className="py-2.5 text-center font-bold text-slate-100">{player.score}</td>
-                                                    <td className="py-2.5 text-center text-slate-300 font-mono text-xs">{player.extraSum}</td>
-                                                    <td className="py-2.5 text-center text-rose-400 font-mono text-xs font-semibold">{player.penalty}</td>
-                                                    <td className="py-2.5 text-center text-slate-300 font-mono text-xs">{player.extraAdd}</td>
-                                                    <td className="py-2.5 text-center text-slate-400 font-mono text-xs">{player.ci}</td>
-                                                    <td className="py-2.5 text-center text-emerald-400 font-semibold">{player.win}</td>
-                                                    <td className="py-2.5 text-center text-slate-300 text-xs">{player.don}</td>
-                                                    <td className="py-2.5 text-center text-slate-300 text-xs">{player.sheriff}</td>
-                                                    <td className="py-2.5 text-center text-slate-300 text-xs">{player.kill}</td>
-                                                    <td className="py-2.5 text-center font-bold text-slate-200">{player.games}</td>
-                                                </tr>
-                                            </React.Fragment>
+                                                        <span className="font-semibold text-slate-200 group-hover:text-sky-400 transition-colors truncate">
+                                                            {player.name}
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                                <td className="py-2.5 text-center font-bold text-slate-100">{player.score}</td>
+                                                <td className="py-2.5 text-center text-slate-300 font-mono text-xs">{player.extraSum}</td>
+                                                <td className="py-2.5 text-center text-rose-400 font-mono text-xs font-semibold">{player.penalty}</td>
+                                                <td className="py-2.5 text-center text-slate-300 font-mono text-xs">{player.extraAdd}</td>
+                                                <td className="py-2.5 text-center text-slate-400 font-mono text-xs">{player.ci}</td>
+                                                <td className="py-2.5 text-center text-emerald-400 font-semibold">{player.win}</td>
+                                                <td className="py-2.5 text-center text-slate-300 text-xs">{player.don}</td>
+                                                <td className="py-2.5 text-center text-slate-300 text-xs">{player.sheriff}</td>
+                                                <td className="py-2.5 text-center text-slate-300 text-xs">{player.kill}</td>
+                                                <td className="py-2.5 text-center">
+                                                    {isQualified ? (
+                                                        <span
+                                                            className="inline-flex items-center justify-center px-2 py-0.5 rounded-md text-xs font-extrabold text-emerald-300 bg-emerald-500/15 border border-emerald-500/40 shadow-[0_0_10px_rgba(52,211,153,0.18)]"
+                                                            title={`Выполнена норма номинации (${QUALIFICATION_LIMIT}+ игр)`}
+                                                        >
+                                                            {player.games}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="font-semibold text-slate-400 text-xs">
+                                                            {player.games}
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            </tr>
                                         );
                                     })
                                 )}
