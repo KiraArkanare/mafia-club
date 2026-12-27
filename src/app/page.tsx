@@ -535,7 +535,7 @@ export default function Home() {
                 <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                     <div className="bg-[#0b1522]/85 border border-slate-800/80 rounded-2xl px-5 py-4 flex items-center justify-between">
                         <div>
-                            <div className="text-[10px] uppercase font-bold tracking-wider text-slate-500">Игроков в базе</div>
+                            <div className="text-[10px] uppercase font-bold tracking-wider text-slate-500">Игроков</div>
                             <div className="text-xs text-slate-400 mt-0.5">зарегистрировано</div>
                         </div>
                         <div className="text-2xl font-black text-slate-100">{playerCount}</div>
