@@ -95,7 +95,7 @@ const LEGEND_ITEMS = [
     { code: "У", desc: "Убийств в первую ночь" },
 ];
 
-const QUALIFICATION_LIMIT = 16;
+const QUALIFICATION_LIMIT = 12;
 
 export default function RatingPage() {
     const [seasons, setSeasons] = useState<DbSeason[]>([]);
